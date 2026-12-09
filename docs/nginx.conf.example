@@ -1,0 +1,28 @@
+# TCF Cost & Accounts Control — Nginx example (VPS / cloud servers)
+# Nginx does NOT read .htaccess files, so these rules replace them.
+# Replace erp.example.org, the root path and the PHP-FPM socket with yours.
+server {
+    listen 80;
+    server_name erp.example.org;
+    root /var/www/tcf-erp;
+    index index.php;
+    client_max_body_size 26M;          # Excel uploads (workbook is ~7 MB)
+
+    # never serve private folders or files
+    location ~ ^/(app|storage|database|docs)(/|$) { deny all; return 404; }
+    location ~ /\.(?!well-known)        { deny all; }
+    location ~ \.(sql|md|log|json|lock|bak|ini)$ { deny all; }
+    # after installation you may also block the installer:
+    # location ^~ /install/ { deny all; }
+
+    location / { try_files $uri $uri/ /index.php?$query_string; }
+
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_read_timeout 300;
+    }
+}
+# HTTPS: run  sudo certbot --nginx -d erp.example.org  (Let's Encrypt)
+# PHP-FPM pool / php.ini: upload_max_filesize = 24M, post_max_size = 26M, memory_limit = 256M

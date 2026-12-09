@@ -1,0 +1,15 @@
+Run cron.php EVERY 30 MINUTES (v2.65.9). Each run it makes the daily backup only if today's is not made yet,
+and sends the Finance overdue email once on working days after the time set on "Billing Alerts & Holidays" (09:30).
+
+cPanel / DirectAdmin "command" cron (best) — Minute */30, Hour *, Day of Month *, Month *, Day of Week *:
+    */30 * * * *  /usr/local/bin/php /home/USER/domains/DOMAIN/public_html/erp/cron.php >/dev/null 2>&1
+  (the exact path is shown on Settings; if /usr/local/bin/php is not found, use /usr/bin/php)
+
+URL cron (only if your host has no command cron) — key is shown on Settings:
+    */30 * * * *  wget -q -O /dev/null "https://your-domain/erp/cron.php?key=YOUR_CRON_KEY"
+
+VPS (crontab -e as the web user, e.g. www-data):
+    */30 * * * *  /usr/bin/php /var/www/tcf-erp/cron.php >> /var/www/tcf-erp/storage/logs/cron.log 2>&1
+
+Windows localhost (XAMPP) — Task Scheduler, every 30 minutes:
+    C:\xampp\php\php.exe C:\xampp\htdocs\tcf-erp\cron.php

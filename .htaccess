@@ -1,0 +1,19 @@
+# TCF Cost & Accounts Control
+DirectoryIndex index.php
+Options -Indexes
+<FilesMatch "^\.|\.(sql|md|log|json|bak)$">
+  <IfModule mod_authz_core.c>Require all denied</IfModule>
+  <IfModule !mod_authz_core.c>Deny from all</IfModule>
+</FilesMatch>
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Referrer-Policy "same-origin"
+</IfModule>
+# Allow Excel uploads up to 20 MB (works where the host permits php_value)
+<IfModule mod_php.c>
+  php_value upload_max_filesize 20M
+  php_value post_max_size 24M
+  php_value max_execution_time 300
+  php_value memory_limit 256M
+</IfModule>

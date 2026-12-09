@@ -1,0 +1,2 @@
+xlsx.full.min.js    — SheetJS Community Edition 0.18.5, Apache License 2.0 (reads the PO material Excel in the browser)
+pdfjs.min.js / pdfjs.worker.min.js — PDF.js 3.11.174 (Mozilla), Apache License 2.0 (reads the approved PR PDF in the browser; the PDF is never sent to the server)

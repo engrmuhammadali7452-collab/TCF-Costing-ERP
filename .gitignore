@@ -1,0 +1,21 @@
+# Secrets: each server keeps its own config
+app/config.php
+
+# Runtime data: backups, uploads, logs, sessions
+storage/
+
+# Database dumps
+*.sql.gz
+*.sql.zip
+*.bak
+
+# Installer is removed after install
+install/
+
+# OS / editor files
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+~$*
