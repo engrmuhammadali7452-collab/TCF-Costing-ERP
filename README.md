@@ -608,6 +608,12 @@ Update last payment status — bills paid together:
 - **Cron**: run cron.php every 30 minutes (Minute */30, other boxes *). It makes one backup a day and sends the email once a day.
 - Billing Dashboard: URGENT overdue card, live URGENT panel, Urgent column in the section table and bill lists, urgent box and history on the bill journey.
 
+## What's new in v2.74.0 (no new database update)
+- **Billing Dashboard → "Track a bill by Scan ID"** at the top of the page: type the Bill Scan ID that Finance gives (or part of it; spaces, dashes and slashes are ignored) and the matching bills show at once: section, Unit ID, school / project, amount, status now (At HO / With Accounts / In Finance / Overdue / Paid), date submitted to Finance, Finance age, due date and paid date. Click a bill (or press Enter when one bill is found) to open its full journey. An old Scan ID from before a bill was Returned by Finance also finds the bill and shows its new Scan ID. A link like `index.php?p=bill_dash&scan=12345` opens the dashboard with that Scan ID already searched.
+- Next to the box: **"In Finance without Scan ID"** — bills submitted to Finance where no Scan ID was typed; click it for the list.
+- Bill journey shows the Bill Scan ID and any earlier Scan IDs. The bill-list search also finds Scan IDs, and the Excel CSV download has a Bill Scan ID column.
+- Read-only, like the rest of the dashboard. Bills paid before the current financial year are not in the dashboard, so their Scan IDs are not found here.
+
 ## What's new in v2.73.0 (no new database update — if you are on v2.69 / v2.70, Settings → "Run updates" applies 070 / 071)
 - **Abbas ticks the PO items himself.** After "Receive bill", a bill within the PO opens its PO page straight away: Abbas pastes the Unit IDs from the invoice and saves the items (invoice lower than the PO value = saving, no revision). No step for Amanullah. Abbas corrects a wrong amount or PO himself on Solar PO Bills ("Correct").
 - **Invoice above the PO**: the bill shows "Needs PO revision — Amanullah". Amanullah revises the PO for the additional work — raised and approved by himself, only the reason is typed (no approval no. / approved by). Then Abbas ticks the items. A fully billed PO stays in the list so an invoice above it can still be tagged.

@@ -8,7 +8,7 @@ declare(strict_types=1);
 define('APP_ROOT', dirname(__DIR__));
 define('APP_DIR', __DIR__);
 define('STORAGE_DIR', APP_ROOT . '/storage');
-define('APP_VERSION', '2.73.0');
+define('APP_VERSION', '2.74.0');
 const MAINT_STATUSES = ['Not Awarded', 'Awarded', 'In Progress', 'Closed', 'On Hold', 'Cancelled'];   // R&M project status (automatic, or set by hand by Section D)
 /** New Projects not closed: date up to which payments before the ERP are typed (setting np_opening_date), and its label. */
 function np_open_date(): string { return (string)(setting('np_opening_date', '2026-09-30') ?: '2026-09-30'); }

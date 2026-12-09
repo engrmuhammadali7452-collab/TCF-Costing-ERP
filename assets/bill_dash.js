@@ -1,4 +1,4 @@
-/* Billing Dashboard (v2.65.8, urgent / holidays v2.65.9) — read-only for bills; same rules as app/lib/BillSla.php. Builds every number from the bill list the page sends,
+/* Billing Dashboard (v2.65.8, urgent / holidays v2.65.9, Scan ID tracker v2.74.0) — read-only for bills; same rules as app/lib/BillSla.php. Builds every number from the bill list the page sends,
  * so each number and the list behind it always agree. Nothing here writes to the ERP. */
 (function () {
   'use strict';
@@ -43,7 +43,7 @@
   var ALL = D.bills.map(function (x, i) {
     var d = x.d.map(dn), inv = d[0], ho = d[1], ha = d[2], sub = d[3], pay = d[4], lr = dn(x.lr);
     var nz = function () { for (var j = 0; j < arguments.length; j++) if (arguments[j] !== null) return arguments[j]; return null; };
-    var b = { i: i, k: x.k, id: x.id, sec: x.s, erp: x.e, unit: x.u || '—', name: x.n || '—', party: x.c || '', nature: x.t || '', amt: +x.a || 0, ref: x.r || '', link: x.l || '', rc: x.rc || 0, lr: lr,
+    var b = { i: i, k: x.k, id: x.id, sec: x.s, erp: x.e, unit: x.u || '—', name: x.n || '—', party: x.c || '', nature: x.t || '', amt: +x.a || 0, ref: x.r || '', link: x.l || '', rc: x.rc || 0, lr: lr, sc: x.sc || '', oldSc: (D.rh && D.rh[x.k + ':' + x.id]) || [],
       inv: inv, ho: ho, ha: ha, sub: sub, pay: pay, st: x.st, stage: STN[x.st], urgent: !!x.m, mark: x.m || null, mh: x.mh || [], mk: x.m ? dn(x.m.d) : null };
     b.recv = nz(ho, ha, sub, pay); b.proc = nz(ha, sub, pay); b.subm = nz(sub, pay);
     var start = x.st === 'S' ? inv : x.st === 'H' ? ho : x.st === 'A' ? (lr !== null && (ha === null || lr > ha) ? lr : ha) : x.st === 'F' ? sub : null;
@@ -100,6 +100,7 @@
     S.uFin = S.fin.filter(function (b) { return b.urgent; });
     [0, 1, 2, 3].forEach(function (k) { S['nb' + k] = S.nFin.filter(function (b) { return b.band === k; }); S['ub' + k] = S.uFin.filter(function (b) { return b.band === k; }); });
     S.nOver = S.nb3; S.uOver = S.ub3;
+    S.noScan = S.fin.filter(function (b) { return !b.sc; });   // v2.74.0
     S.siteRecv = S.recv.filter(function (b) { return b.siteDays !== null; });
     S.late = S.paid.filter(function (b) { return b.onTime === false; });
     S.urgAll = L.filter(function (b) { return b.urgent && b.st !== 'P'; });
@@ -244,7 +245,7 @@
       (lv === 3 && bill.link ? '<a class="bd-btn" href="' + esc(bill.link) + '">Open bill page in ERP</a>' : '') +
       '<button type="button" class="bd-btn pri" data-act="close">Close</button></div></div><div class="bd-db">';
     if (lv === 1) h += level1(isAgg, BASE);
-    else if (lv === 2) h += '<div style="padding:10px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><input id="bd-q" type="search" placeholder="Search ERP No., unit, school, contractor, invoice…" value="' + esc(d.q || '') + '" style="flex:1 1 280px;max-width:420px;border:1px solid #D5DDD8;border-radius:8px;padding:8px 10px">' +
+    else if (lv === 2) h += '<div style="padding:10px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><input id="bd-q" type="search" placeholder="Search ERP No., Scan ID, unit, school, contractor, invoice…" value="' + esc(d.q || '') + '" style="flex:1 1 280px;max-width:420px;border:1px solid #D5DDD8;border-radius:8px;padding:8px 10px">' +
       '<span style="font-size:12.5px;color:#5E6A64">Click any bill to see its full journey.</span></div><div id="bd-list">' + level2(DL) + '</div>';
     else h += level3(bill);
     h += '</div></div>';
@@ -283,7 +284,7 @@
   function rowsOf(DL) {
     var q = (st.drill.q || '').toLowerCase().trim();
     var L = DL.slice().sort(function (a, b) { return ((b.fin === null ? -1 : b.fin) - (a.fin === null ? -1 : a.fin)) || ((b.dStage === null ? -1 : b.dStage) - (a.dStage === null ? -1 : a.dStage)) || (b.amt - a.amt); });
-    if (q) L = L.filter(function (b) { return [b.erp, b.unit, b.name, b.party, b.nature, b.ref, b.stage].join(' ').toLowerCase().indexOf(q) >= 0; });
+    if (q) L = L.filter(function (b) { return [b.erp, b.sc, b.oldSc.map(function (o) { return o.sc; }).join(' '), b.unit, b.name, b.party, b.nature, b.ref, b.stage].join(' ').toLowerCase().indexOf(q) >= 0; });
     return L;
   }
   function statusOf(b) {
@@ -294,20 +295,21 @@
   }
   function level2(DL) {
     var L = rowsOf(DL), shown = L.slice(0, 500), showParty = !D.mgmt;
-    var h = '<table class="bd-l"><thead><tr><th>#</th><th>ERP No.</th><th>Unit ID</th><th>School / project / person</th>' + (showParty ? '<th>Contractor / supplier</th>' : '') + '<th>Bill nature</th><th class="num">Amount (Rs)</th><th>Invoice No.</th><th>Invoice</th><th>HO received</th><th>To Finance</th><th>Status</th><th class="num">Days in stage</th><th class="num">Finance age</th><th>Type</th><th>Paid on</th></tr></thead><tbody>';
+    var h = '<table class="bd-l"><thead><tr><th>#</th><th>ERP No.</th><th>Unit ID</th><th>School / project / person</th>' + (showParty ? '<th>Contractor / supplier</th>' : '') + '<th>Bill nature</th><th class="num">Amount (Rs)</th><th>Invoice No.</th><th>Invoice</th><th>HO received</th><th>To Finance</th><th>Scan ID</th><th>Status</th><th class="num">Days in stage</th><th class="num">Finance age</th><th>Type</th><th>Paid on</th></tr></thead><tbody>';
     shown.forEach(function (b, i) { var s = statusOf(b);
       h += '<tr class="bd-row" data-act="bill" data-v="' + b.i + '"><td style="color:#5E6A64">' + (i + 1) + '</td><td><button type="button" class="bd-erp" data-act="bill" data-v="' + b.i + '">' + esc(b.erp) + '</button></td><td>' + esc(b.unit) + '</td><td>' + esc(b.name) + '</td>' +
         (showParty ? '<td>' + esc(b.party) + '</td>' : '') + '<td>' + esc(b.nature) + '</td><td class="num" style="font-weight:600">' + full(b.amt) + '</td><td>' + esc(b.ref) + '</td><td>' + dmy(b.inv) + '</td><td>' + dmy(b.ho) + '</td><td>' + dmy(b.sub) + '</td>' +
+        '<td style="font-family:\'IBM Plex Mono\',monospace;font-size:12px">' + (b.sc ? esc(b.sc) : b.sub !== null && b.st !== 'P' ? '<span style="color:#B0281A;font-family:inherit">not entered</span>' : b.oldSc.length ? '<span style="color:#5E6A64" title="Scan ID before Finance returned the bill">old ' + esc(b.oldSc[b.oldSc.length - 1].sc) + '</span>' : '—') + '</td>' +
         '<td><span class="bd-chip" style="background:' + s[1][0] + ';color:' + s[1][1] + '">' + esc(s[0]) + '</span>' + (b.rc > 0 && b.sub === null && b.st !== 'P' ? ' <span class="bd-chip" style="background:#FBECE9;color:#B0281A">returned</span>' : '') + '</td>' +
         '<td class="num">' + (b.dStage === null ? '—' : b.dStage + ' WD') + '</td><td class="num" style="font-weight:600">' + (b.fin === null ? '—' : b.fin + ' WD') + '</td>' +
         '<td>' + (b.urgent ? '<span class="bd-chip" style="background:#C0392B;color:#FFFFFF;border-radius:6px">URGENT</span>' : '<span style="color:#5E6A64">Normal</span>') + '</td><td>' + dmy(b.pay) + '</td></tr>'; });
-    if (!L.length) h += '<tr><td colspan="16" style="color:#5E6A64;padding:16px 10px">No bills' + ((st.drill.q || '') ? ' match the search.' : '.') + '</td></tr>';
-    h += '<tr style="background:#EEF3F0;font-weight:700"><td colspan="' + (showParty ? 6 : 5) + '">Total · ' + L.length + (L.length === 1 ? ' bill' : ' bills') + (st.drill.q ? ' (search)' : '') + '</td><td class="num">' + full(sum(L)) + '</td><td colspan="9"></td></tr></tbody></table>';
+    if (!L.length) h += '<tr><td colspan="17" style="color:#5E6A64;padding:16px 10px">No bills' + ((st.drill.q || '') ? ' match the search.' : '.') + '</td></tr>';
+    h += '<tr style="background:#EEF3F0;font-weight:700"><td colspan="' + (showParty ? 6 : 5) + '">Total · ' + L.length + (L.length === 1 ? ' bill' : ' bills') + (st.drill.q ? ' (search)' : '') + '</td><td class="num">' + full(sum(L)) + '</td><td colspan="10"></td></tr></tbody></table>';
     if (L.length > shown.length) h += '<div style="padding:10px 20px;font-size:12.5px;color:#5E6A64">Showing the first 500 bills (oldest first). The total above is for all ' + L.length + '. Use the search box to narrow down.</div>';
     return h;
   }
   function level3(b) {
-    var facts = [['ERP No.', b.erp], ['Section', SECN[b.sec]], ['Unit ID', b.unit], [b.sec === 'opex' ? 'Person' : 'School / project', b.name]];
+    var facts = [['ERP No.', b.erp], ['Bill Scan ID', b.sc || (b.sub !== null ? 'Not entered yet' : '—')], ['Section', SECN[b.sec]], ['Unit ID', b.unit], [b.sec === 'opex' ? 'Person' : 'School / project', b.name]];
     if (!D.mgmt && b.sec !== 'opex') facts.push(['Contractor / supplier', b.party || '—']);
     facts.push([b.sec === 'opex' ? 'Claim head' : 'Bill nature', b.nature], ['Amount', 'Rs ' + full(b.amt)], [b.sec === 'opex' ? 'Claim' : 'Invoice No.', b.ref || '—'], ['Payment type', b.urgent ? 'URGENT' : 'Normal']);
     var P = [[b.sec === 'opex' ? 'Claim date' : 'Invoice raised', b.sec === 'opex' ? 'Staff member' : 'Contractor / site', b.inv, null, ''],
@@ -332,6 +334,7 @@
       if (b.urgent) lines.push('Marked URGENT: ' + dmy(b.mk) + (b.capped ? ' · the normal ' + N + '-day date comes first, so that date applies' : ' · due ' + UW + ' working days later' + (b.uStart > b.mk ? ', counted from the submission day' : '')));
       lines.push('Due date: ' + dmy(b.due) + (b.urgent ? '' : ' (' + N + ' working days)'), (b.pay !== null ? 'Paid on ' + dmy(b.pay) + ' after ' : 'In Finance so far: ') + wdTxt(b.fin)); }
     if (b.sub === null && b.urgent) lines.push('Marked URGENT on ' + dmy(b.mk) + '. The ' + UW + '-day clock starts when the bill is submitted to Finance.');
+    if (b.oldSc.length) lines.push('Earlier Scan ID' + (b.oldSc.length > 1 ? 's' : '') + ': ' + b.oldSc.map(function (o) { return o.sc + ' (returned ' + dmy(dn(o.ret)) + ')'; }).join(', '));
     if (b.rc > 0) lines.push('Returned by Finance ' + b.rc + (b.rc === 1 ? ' time' : ' times') + (b.lr !== null ? ', last on ' + dmy(b.lr) : '') + (b.sub === null && b.st !== 'P' ? ' — waiting to be resubmitted' : ''));
     var h = '<div style="padding:18px 20px;display:flex;flex-direction:column;gap:16px"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">' +
       facts.map(function (f) { return '<div class="bd-fact"><div>' + esc(f[0]) + '</div><div>' + esc(f[1]) + '</div></div>'; }).join('') + '</div>' +
@@ -367,8 +370,8 @@
     var d = st.drill, BASE = listFor(d.key); if (!BASE) return;
     var DL = rowsOf(d.s && d.s !== '*' ? BASE.filter(function (b) { return b.sec === d.s; }) : BASE);
     var c = function (v) { v = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    var out = [['ERP No.', 'Section', 'Unit ID', 'School / project / person', 'Contractor / supplier', 'Bill nature', 'Amount', 'Invoice No.', 'Invoice date', 'HO received', 'To Accounts', 'To Finance', 'Status', 'Days in stage (WD)', 'Finance age (WD)', 'Type', 'Due date', 'Paid on'].join(',')];
-    DL.forEach(function (b) { out.push([b.erp, SECN[b.sec], b.unit, b.name, b.party, b.nature, b.amt, b.ref, dmy(b.inv), dmy(b.ho), dmy(b.ha), dmy(b.sub), statusOf(b)[0], b.dStage === null ? '' : b.dStage, b.fin === null ? '' : b.fin, b.urgent ? 'URGENT' : 'Normal', b.due ? dmy(b.due) : '', dmy(b.pay)].map(c).join(',')); });
+    var out = [['ERP No.', 'Bill Scan ID', 'Section', 'Unit ID', 'School / project / person', 'Contractor / supplier', 'Bill nature', 'Amount', 'Invoice No.', 'Invoice date', 'HO received', 'To Accounts', 'To Finance', 'Status', 'Days in stage (WD)', 'Finance age (WD)', 'Type', 'Due date', 'Paid on'].join(',')];
+    DL.forEach(function (b) { out.push([b.erp, b.sc, SECN[b.sec], b.unit, b.name, b.party, b.nature, b.amt, b.ref, dmy(b.inv), dmy(b.ho), dmy(b.ha), dmy(b.sub), statusOf(b)[0], b.dStage === null ? '' : b.dStage, b.fin === null ? '' : b.fin, b.urgent ? 'URGENT' : 'Normal', b.due ? dmy(b.due) : '', dmy(b.pay)].map(c).join(',')); });
     var blob = new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' }), a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'billing-' + d.key + '-' + D.today + '.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
@@ -377,7 +380,8 @@
   function onClick(e) {
     var t = e.target.closest('[data-act]'); if (!t) return;
     var a = t.getAttribute('data-act'), v = t.getAttribute('data-v');
-    if (a === 'tab') { st.sec = v; st.drill = null; renderTabs(); renderMain(); renderDrill(); }
+    if (a === 'tab') { st.sec = v; st.drill = null; renderTabs(); renderMain(); renderDrill(); scanPills(); }
+    else if (a === 'scanbill') { st.drill = { key: '_one', title: 'Bill', s: null, bill: +v, q: '' }; renderDrill(); }
     else if (a === 'open') { st.drill = { key: t.getAttribute('data-k'), title: t.getAttribute('data-t'), s: null, bill: null, q: '' }; renderDrill(); }
     else if (a === 'sec' && st.drill) { st.drill.s = v; st.drill.q = ''; renderDrill(); }
     else if (a === 'bill' && st.drill) { e.stopPropagation(); st.drill.bill = +v; renderDrill(); }
@@ -385,9 +389,57 @@
     else if (a === 'close') { st.drill = null; renderDrill(); }
     else if (a === 'csv') csv();
   }
+
+  /* ---------- Scan ID tracker (v2.74.0): type a Bill Scan ID, see where the bill is now ---------- */
+  var scQ = document.getElementById('bd-scan-q'), scRes = document.getElementById('bd-scan-res'), scPills = document.getElementById('bd-scan-pills');
+  var norm = function (s) { return String(s || '').toLowerCase().replace(/[\s\-\/_.#]/g, ''); };
+  var hiSc = function (sc, q) {   // highlight the typed part when it appears as typed
+    var i = String(sc).toLowerCase().indexOf(String(q).toLowerCase().trim()), L = String(q).trim().length;
+    return i < 0 || !L ? esc(sc) : esc(sc.slice(0, i)) + '<mark>' + esc(sc.slice(i, i + L)) + '</mark>' + esc(sc.slice(i + L)); };
+  function scanFind(q) {
+    var n = norm(q), out = []; if (!n) return out;
+    ALL.forEach(function (b) {
+      var hit = null;
+      if (b.sc && norm(b.sc).indexOf(n) >= 0) hit = { sc: b.sc, cur: true, exact: norm(b.sc) === n };
+      else b.oldSc.forEach(function (o) { if (!hit && norm(o.sc).indexOf(n) >= 0) hit = { sc: o.sc, cur: false, exact: norm(o.sc) === n, o: o }; });
+      if (hit) { hit.b = b; out.push(hit); }
+    });
+    out.sort(function (x, y) { return (y.exact - x.exact) || (y.cur - x.cur) || ((y.b.sub || 0) - (x.b.sub || 0)); });
+    return out;
+  }
+  function scanRender() {
+    if (!scQ || !scRes) return;
+    var q = scQ.value, n = norm(q);
+    if (!n) { scRes.innerHTML = ''; return; }
+    var R = scanFind(q), shown = R.slice(0, 50);
+    if (!R.length) { scRes.innerHTML = '<div style="padding:8px 2px;font-size:13px;color:#B0281A">No bill with a Scan ID matching “' + esc(q.trim()) + '”. Check the number, or the bill may have been paid before this financial year.</div>'; return; }
+    var h = '<div style="font-size:12.5px;color:#4F5B55;margin-bottom:6px"><b>' + R.length + (R.length === 1 ? ' bill' : ' bills') + '</b> found' + (R.length > 50 ? ' — showing the first 50, type more of the number' : '') + ' · click a bill to see its full journey' + (R.length === 1 ? ' (or press Enter)' : '') + '</div>' +
+      '<table><thead><tr><th>Scan ID</th><th>ERP No.</th><th>Section</th><th>Unit ID</th><th>' + (D.mgmt ? 'School / project' : 'School / project / person') + '</th><th class="num">Amount (Rs)</th><th>Status now</th><th>To Finance</th><th class="num">Finance age</th><th>Due date</th><th>Paid on</th></tr></thead><tbody>';
+    shown.forEach(function (r) {
+      var b = r.b, s = statusOf(b), c = s[1] || ['#EEF1EF', '#3E4A44'];
+      var scCell = '<span style="font-family:\'IBM Plex Mono\',monospace;font-weight:600">' + hiSc(r.sc, q) + '</span>' +
+        (r.cur ? '' : '<div style="font-size:11.5px;color:#B0281A">old Scan ID · returned ' + dmy(dn(r.o.ret)) + ' · now ' + (b.sc ? esc(b.sc) : 'not resubmitted yet') + '</div>');
+      h += '<tr class="bd-row" data-act="scanbill" data-v="' + b.i + '" tabindex="0"><td>' + scCell + '</td><td style="font-family:\'IBM Plex Mono\',monospace">' + esc(b.erp) + '</td><td>' + esc(SHORT[b.sec]) + '</td><td>' + esc(b.unit) + '</td><td>' + esc(b.name) + '</td>' +
+        '<td class="num" style="font-weight:600">' + full(b.amt) + '</td><td><span class="bd-chip" style="background:' + c[0] + ';color:' + c[1] + '">' + esc(s[0]) + '</span>' + (b.urgent && b.st !== 'P' ? ' <span class="bd-chip" style="background:#C0392B;color:#FFFFFF;border-radius:6px">URGENT</span>' : '') + '</td>' +
+        '<td>' + dmy(b.sub) + '</td><td class="num">' + (b.fin === null ? '—' : b.fin + ' WD') + '</td><td>' + (b.due ? dmy(b.due) : '—') + '</td><td>' + dmy(b.pay) + '</td></tr>';
+    });
+    scRes.innerHTML = h + '</tbody></table>';
+  }
+  function scanPills() {
+    if (!scPills) return;
+    var k = sets(st.sec).noScan.length;
+    scPills.innerHTML = '<button type="button" class="bd-pill bd-click"' + open('noScan', 'In Finance without a Scan ID') + (k ? ' style="color:#B0281A;border-color:#E5B2AA;background:#FBECE9"' : '') + '>In Finance without Scan ID: ' + k + '</button>';
+  }
+  if (scQ) {
+    scQ.addEventListener('input', scanRender);
+    scQ.addEventListener('keydown', function (e) { if (e.key !== 'Enter') return; e.preventDefault(); var R = scanFind(scQ.value);
+      if (R.length === 1 || (R.length && R[0].exact && !(R[1] && R[1].exact))) { st.drill = { key: '_one', title: 'Bill', s: null, bill: R[0].b.i, q: '' }; renderDrill(); } });
+    if (scRes) scRes.addEventListener('keydown', function (e) { var t = e.target.closest('tr[data-act="scanbill"]'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); t.click(); } });
+    if (D.scan) { scQ.value = D.scan; scanRender(); }
+  }
   root.addEventListener('click', onClick);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && st.drill) { st.drill = null; renderDrill(); } });
-  renderTabs(); renderMain();
+  renderTabs(); renderMain(); scanPills();
   if (D.open) { var pr = D.open.split(':'), f = ALL.filter(function (b) { return b.k === pr[0] && String(b.id) === pr[1]; })[0];
     if (f) { st.drill = { key: '_one', title: 'Bill', s: null, bill: f.i, q: '' }; renderDrill(); }
     if (window.history && history.replaceState) history.replaceState(null, '', location.href.replace(/([?&])open=[^&]*(&|$)/, '$1').replace(/[?&]$/, '')); }

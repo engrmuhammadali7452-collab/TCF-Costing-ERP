@@ -35,10 +35,14 @@ if (is_post() && in_array((string)post('action'), ['urgent_mark', 'urgent_clear'
 
 $AGG = [];
 $B = sla_bills($f0, $mgmt, $AGG);
+/* v2.74.0: Scan ID tracker — old Scan IDs of bills Returned by Finance, so an old number still finds its bill. Key = entity:bill id (same as the bill list). */
+$RH = [];
+foreach (rows("SELECT entity, bill_id, round_no, submission_date, scan_id, returned_date FROM bill_returns WHERE scan_id IS NOT NULL AND scan_id <> '' ORDER BY round_no") as $r)
+    $RH[$r['entity'] . ':' . $r['bill_id']][] = ['sc' => trim((string)$r['scan_id']), 'n' => (int)$r['round_no'], 'sub' => $r['submission_date'] ? substr((string)$r['submission_date'], 0, 10) : null, 'ret' => substr((string)$r['returned_date'], 0, 10)];
 $wkMap = ['Sun' => 0, 'Mon' => 1, 'Tue' => 2, 'Wed' => 3, 'Thu' => 4, 'Fri' => 5, 'Sat' => 6]; $wk = [];
 foreach (explode(',', (string)setting('weekend_days', 'Sat,Sun')) as $w) { $w = ucfirst(strtolower(trim($w))); if (isset($wkMap[$w])) $wk[] = $wkMap[$w]; }
 $DATA = ['today' => $today, 'f0' => $f0, 'f1' => $f1, 'fy' => $fy, 'wk' => $wk, 'hol' => array_keys(sla_holidays()), 'bills' => $B, 'agg' => $AGG, 'mgmt' => $mgmt, 'admin' => $admin,
-         'N' => sla_n(), 'U' => sla_u(), 'ready' => sla_ready(), 'canMark' => sla_can_mark(), 'csrf' => sla_can_mark() ? csrf_token() : '', 'post' => url('bill_dash'), 'open' => (string)get('open', ''),
+         'N' => sla_n(), 'U' => sla_u(), 'ready' => sla_ready(), 'canMark' => sla_can_mark(), 'csrf' => sla_can_mark() ? csrf_token() : '', 'post' => url('bill_dash'), 'open' => (string)get('open', ''), 'rh' => (object)$RH, 'scan' => (string)get('scan', ''),
          'setup' => $admin ? url('sla_settings') : '',
          'lists' => $mgmt ? [] : ['np' => url('bills'), 'solar' => url('solar_list'), 'rm' => url('maint_projects'), 'opex' => url('opex_claims')]];
 $json = json_encode($DATA, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -95,6 +99,20 @@ ob_start(); ?>
 #bd .bd-cell{min-width:52px;border:1px solid var(--line2);background:#FFFFFF;border-radius:8px;padding:5px 9px;font-weight:600}
 #bd .bd-cell.red{border-color:#E5B2AA;background:#FBECE9;color:#B0281A}
 #bd .bd-foot{font-size:11.5px;color:var(--soft);margin-top:14px}
+#bd .bd-scan{background:#FFFFFF;border:1px solid var(--line);border-left:4px solid var(--g);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+#bd .bd-scan-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#bd .bd-scan-top label{font-weight:600;color:var(--g);font-size:14px}
+#bd .bd-scan-top input{flex:1 1 260px;max-width:380px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-family:'IBM Plex Mono',monospace}
+#bd .bd-scan-top input:focus{outline:3px solid var(--o);outline-offset:1px;border-color:var(--g)}
+#bd .bd-scan-res{margin-top:10px;overflow-x:auto}
+#bd .bd-scan-res table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap}
+#bd .bd-scan-res th{background:#EEF3F0;text-align:left;padding:7px 9px;font-size:12px;color:#4F5B55}
+#bd .bd-scan-res td{padding:7px 9px;border-bottom:1px solid #EEF1EF}
+#bd .bd-scan-res tr.bd-row{cursor:pointer}
+#bd .bd-scan-res tr.bd-row:hover td{background:#F2F7F4}
+#bd .bd-scan-res .num{text-align:right}
+#bd .bd-scan-res mark{background:#FDEFDD;color:inherit;border-radius:3px;padding:0 1px}
+#bd .bd-chip{display:inline-block;border-radius:999px;padding:2px 9px;font-weight:600}
 #bd-dr{position:fixed;top:0;right:0;bottom:0;left:0;z-index:200;display:none;background:rgba(18,32,25,.42)}
 #bd-dr.open{display:flex}
 #bd-dr .bd-side{width:min(1200px,100%);background:#FFFFFF;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.18);margin-left:auto}
@@ -117,6 +135,15 @@ ob_start(); ?>
 @media print{#bd-dr{display:none!important}}
 </style>
 <div id="bd">
+  <div class="bd-scan" id="bd-scan">
+    <div class="bd-scan-top">
+      <label for="bd-scan-q">Track a bill by Scan ID</label>
+      <input id="bd-scan-q" type="search" autocomplete="off" spellcheck="false" placeholder="Type the Bill Scan ID from Finance…" aria-describedby="bd-scan-hint">
+      <span id="bd-scan-pills" style="display:flex;gap:8px;flex-wrap:wrap"></span>
+    </div>
+    <div id="bd-scan-hint" style="font-size:12px;color:#5E6A64;margin-top:6px">Finds the bill even by part of the number, or by an old Scan ID from before it was returned by Finance. Bills paid before FY <?= h($fy) ?> are not in this dashboard.</div>
+    <div class="bd-scan-res" id="bd-scan-res" aria-live="polite"></div>
+  </div>
   <div class="bd-note">This dashboard only shows bills — no bill can be changed or deleted here. <b>Click any number, bar or band</b> to see the bills behind it.</div>
   <div class="bd-tabs" id="bd-tabs"></div>
   <div id="bd-main"></div>
